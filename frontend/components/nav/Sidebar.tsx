@@ -2,12 +2,27 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, BarChart3, AlertTriangle, Boxes, Users, Upload, LogOut, School } from "lucide-react";
+import {
+  LayoutDashboard,
+  BarChart3,
+  AlertTriangle,
+  BookX,
+  GraduationCap,
+  Compass,
+  Boxes,
+  Users,
+  Upload,
+  LogOut,
+  School,
+} from "lucide-react";
 
 const NAV_ITEMS = [
   { href: "/", label: "Vue d'ensemble", icon: LayoutDashboard },
   { href: "/matieres", label: "Moyennes par matière", icon: BarChart3 },
   { href: "/risque", label: "Élèves à risque", icon: AlertTriangle },
+  { href: "/risque-matieres", label: "Risque par matière", icon: BookX },
+  { href: "/reussite", label: "Prédiction de réussite", icon: GraduationCap },
+  { href: "/orientation", label: "Orientation 3APIC", icon: Compass },
   { href: "/profils", label: "Profils", icon: Boxes },
   { href: "/classes", label: "Classes", icon: School },
 ];
@@ -30,7 +45,9 @@ export function Sidebar({ userEmail, isAdmin }: { userEmail: string; isAdmin: bo
       </div>
       <nav className="flex-1 px-2 py-3 space-y-0.5">
         {navItems.map(({ href, label, icon: Icon }) => {
-          const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+          // Segment complet : "/risque" ne doit pas s'allumer sur "/risque-matieres".
+          const active =
+            href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
               key={href}

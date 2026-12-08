@@ -799,3 +799,27 @@ export async function getClassRecommendations(
         (a.nom_complet ?? a.student_pseudo).localeCompare(b.nom_complet ?? b.student_pseudo)
     );
 }
+
+/** Notes par matière (moyennes uniquement) + référentiel des matières, pour
+ * les vues "risque par matière" et "orientation 3APIC". Paginé : `grades`
+ * dépasse le plafond de 1000 lignes de PostgREST (2599 lignes observées). */
+export async function getSubjectGrades(datasetIds: string[]): Promise<{
+  subjects: Subject[];
+  grades: Pick<Grade, "student_id" | "subject_code" | "moyenne_matiere">[];
+}> {
+  if (datasetIds.length === 0) return { subjects: [], grades: [] };
+  const supabase = await createSupabaseServerClient();
+  const [subjectsRes, grades] = await Promise.all([
+    supabase.from("subjects").select("*"),
+    fetchAllRows<Pick<Grade, "student_id" | "subject_code" | "moyenne_matiere">>((from, to) =>
+      supabase
+        .from("grades")
+        .select("student_id, subject_code, moyenne_matiere")
+        .in("dataset_id", datasetIds)
+        .range(from, to)
+    ),
+  ]);
+  if (subjectsRes.error) throw new Error(`getSubjectGrades (subjects): ${subjectsRes.error.message}`);
+  const subjects = ((subjectsRes.data ?? []) as Subject[]).sort((a, b) => a.nom_fr.localeCompare(b.nom_fr));
+  return { subjects, grades };
+}
