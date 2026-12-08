@@ -236,3 +236,55 @@ def test_push_incremental_import_clears_old_recommendations_before_reinsert(loca
     remaining = client.tables["recommendations"]
     assert all(r.get("type") != "ancien" for r in remaining)
     assert any(r.get("type") == "nouveau" for r in remaining)
+
+
+def test_reimport_same_subject_with_new_evaluation_updates_in_place(local_tmp_path, _fake_client, monkeypatch):
+    """Cas d'usage réel : après chaque évaluation, l'établissement ré-exporte
+    le MÊME fichier Massar (même classe, même matière, même année) avec une
+    colonne de plus remplie (C1, puis C1+C2, ...). Le second import doit
+    mettre à jour la note en place — même élève (même id), une seule ligne
+    `grades` pour la matière, moyenne recalculée sur les composantes
+    désormais disponibles — sans dupliquer ni perdre l'élève."""
+    import persistence.push_scored_import as psi
+
+    client = FakeSupabaseClient()
+    _fake_client["client"] = client
+    monkeypatch.setattr(psi, "SupabaseRestClient", lambda *a, **k: client)
+
+    student_code = "TESTCODE003"
+    pseudo = _pseudo(student_code)
+    fichier = "Export_28847E_1APIC-1_MATHEMATIQUES_20260101000000.xlsx"
+
+    # --- Import 1 : seule la 1re évaluation est saisie (colonne C2 vide). ---
+    raw1 = local_tmp_path / "raw1"
+    raw1.mkdir()
+    _build_massar_file(str(raw1 / fichier), "الرياضيات", student_code, "Élève Test", {"c1": 12.0, "c2": None})
+    r1 = incremental_import.run_incremental_import(str(raw1), "2099/2100", models_dir=MODELS_DIR)
+    push_incremental_import(r1, label="Éval 1")
+
+    student_id = r1["pseudo_to_id"][pseudo]
+    grades = [g for g in client.tables["grades"] if g["student_id"] == student_id]
+    assert len(grades) == 1
+    assert grades[0]["c1"] == pytest.approx(12.0)
+    assert grades[0]["c2"] is None
+    assert grades[0]["moyenne_matiere"] == pytest.approx(12.0)
+
+    # --- Import 2 : même fichier ré-exporté après la 2e évaluation. ---
+    raw2 = local_tmp_path / "raw2"
+    raw2.mkdir()
+    _build_massar_file(str(raw2 / fichier), "الرياضيات", student_code, "Élève Test", {"c1": 12.0, "c2": 16.0})
+    r2 = incremental_import.run_incremental_import(str(raw2), "2099/2100", models_dir=MODELS_DIR)
+    push_incremental_import(r2, label="Éval 2")
+
+    assert r2["n_students_nouveaux"] == 0
+    assert r2["n_students_completes"] == 1
+    assert r2["pseudo_to_id"][pseudo] == student_id  # même élève, pas un doublon
+
+    students = [s for s in client.tables["students"] if s["student_pseudo"] == pseudo]
+    assert len(students) == 1
+    grades = [g for g in client.tables["grades"] if g["student_id"] == student_id]
+    assert len(grades) == 1  # une seule ligne Maths, mise à jour en place
+    assert grades[0]["c1"] == pytest.approx(12.0)
+    assert grades[0]["c2"] == pytest.approx(16.0)
+    assert grades[0]["moyenne_matiere"] == pytest.approx(14.0)  # (12 + 16) / 2
+    assert r2["profile"].iloc[0]["moyenne_generale"] == pytest.approx(14.0)

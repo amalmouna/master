@@ -298,6 +298,12 @@ export function ImportForm() {
           remplacer.
         </p>
         <p>
+          Après chaque évaluation, réimportez le même fichier (même classe, même matière, même
+          année) exporté de Massar : les notes de cette matière sont mises à jour et la moyenne
+          est recalculée sur les évaluations déjà saisies. Importez toujours l&apos;export
+          complet le plus récent — il remplace le précédent pour cette matière.
+        </p>
+        <p>
           Le premier import après une période d&apos;inactivité peut prendre jusqu&apos;à ~2
           minutes (démarrage à froid du serveur + environ 1 minute de traitement). Une réponse
           lente n&apos;est pas un signe de panne.
