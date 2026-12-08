@@ -5,7 +5,10 @@ import {
   getDatasetIdsForYear,
   resolveSelectedAnnee,
   getClassCoverage,
+  getClassRecommendations,
 } from "@/lib/supabase/queries";
+import { PrioriteBadge } from "@/components/ui/PrioriteBadge";
+import { ExportLinks } from "@/components/export/ExportLinks";
 
 export default async function ClasseDetailPage({
   params,
@@ -29,7 +32,11 @@ export default async function ClasseDetailPage({
 
   const selectedAnnee = resolveSelectedAnnee(annee, anneesScolaires);
   const datasetIds = await getDatasetIdsForYear(selectedAnnee);
-  const { eleves, matieres } = await getClassCoverage(datasetIds, classe);
+  const [{ eleves, matieres }, recommandations] = await Promise.all([
+    getClassCoverage(datasetIds, classe),
+    getClassRecommendations(datasetIds, classe),
+  ]);
+  const exportQuery = `annee=${encodeURIComponent(selectedAnnee)}&classe=${encodeURIComponent(classe)}`;
 
   return (
     <div className="p-8 max-w-5xl">
@@ -89,6 +96,62 @@ export default async function ClasseDetailPage({
           </table>
         </section>
       )}
+
+      <section className="mt-8">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">
+            Recommandations de la classe{" "}
+            <span className="font-normal text-muted-foreground">({recommandations.length})</span>
+          </h2>
+          {recommandations.length > 0 && (
+            <ExportLinks
+              csvHref={`/api/export/recommandations-par-classe?format=csv&${exportQuery}`}
+              pdfHref={`/api/export/recommandations-par-classe?format=pdf&${exportQuery}`}
+            />
+          )}
+        </div>
+        {recommandations.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Aucune recommandation pour cette classe et cette année.
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto rounded-lg border border-border bg-surface">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs uppercase tracking-wide text-muted-foreground">
+                  <th className="px-4 py-2 font-medium">Élève</th>
+                  <th className="px-4 py-2 font-medium">Priorité</th>
+                  <th className="px-4 py-2 font-medium">Justification</th>
+                  <th className="px-4 py-2 font-medium">Action</th>
+                  <th className="px-4 py-2 font-medium">Matières</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recommandations.map((r, i) => (
+                  <tr key={`${r.student_pseudo}-${i}`} className="border-t border-border align-top">
+                    <td className="px-4 py-2 font-medium whitespace-nowrap">
+                      <Link
+                        href={`/eleves/${r.student_pseudo}?annee=${encodeURIComponent(r.academic_year)}`}
+                        className="text-accent hover:underline"
+                      >
+                        {r.nom_complet ?? r.student_pseudo.slice(0, 8)}
+                      </Link>
+                    </td>
+                    <td className="px-4 py-2">
+                      <PrioriteBadge priorite={r.priorite} />
+                    </td>
+                    <td className="px-4 py-2">{r.justification}</td>
+                    <td className="px-4 py-2 text-muted-foreground">{r.action}</td>
+                    <td className="px-4 py-2 text-xs text-muted-foreground">
+                      {r.matieres_concernees.join(", ") || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
