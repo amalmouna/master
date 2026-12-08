@@ -49,7 +49,14 @@ export interface PdfTable {
 }
 
 export function buildPdf(title: string, subtitle: string, tables: PdfTable[]): ArrayBuffer {
-  const doc = new jsPDF({ orientation: "landscape", unit: "pt" });
+  // compress: true — flux deflate. Sans compression, l'export
+  // "recommandations par classe" (~1000 lignes, police Amiri embarquée)
+  // pèse ~2,7 Mo et dépasse vite la limite de 4,5 Mo des réponses de
+  // fonctions Vercel dès que les textes s'allongent ou que "toutes les
+  // années" cumule plusieurs imports → la route échoue en production alors
+  // que la petite "synthèse par niveau" passe. Compressé : ~0,2 Mo pour
+  // 1000 lignes, ~0,5 Mo pour 3000 (mesuré), même rendu.
+  const doc = new jsPDF({ orientation: "landscape", unit: "pt", compress: true });
   doc.addFileToVFS("Amiri-Regular.ttf", AMIRI_REGULAR_BASE64);
   doc.addFont("Amiri-Regular.ttf", "Amiri", "normal");
   doc.setFont("Amiri");
@@ -79,7 +86,10 @@ export function buildPdf(title: string, subtitle: string, tables: PdfTable[]): A
       startY: cursorY + 6,
       margin: { left: marginLeft, right: marginLeft },
       styles: { fontSize: 8, cellPadding: 4, font: "Amiri" },
-      headStyles: { fillColor: [59, 91, 219], font: "Amiri" }, // --accent
+      // fontStyle "normal" : autoTable met l'en-tête en gras par défaut, or
+      // Amiri n'est embarquée qu'en "normal" → un avertissement jsPDF par
+      // cellule d'en-tête (des centaines par export) et un repli de police.
+      headStyles: { fillColor: [59, 91, 219], font: "Amiri", fontStyle: "normal" }, // --accent
       didDrawPage: (data) => {
         cursorY = data.cursor?.y ?? cursorY;
       },

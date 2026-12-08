@@ -312,7 +312,11 @@ export function extractEtablissementSignals(signals: SubjectSignal[]): Etablisse
 
 export type PredictionSummary = Pick<
   Prediction,
-  "probabilite_risque" | "moyenne_generale_predite" | "explication_risque_fr" | "explication_moyenne_fr"
+  | "a_risque_predit"
+  | "probabilite_risque"
+  | "moyenne_generale_predite"
+  | "explication_risque_fr"
+  | "explication_moyenne_fr"
 >;
 
 /** Sorties des modèles retenus (Logistic Regression, Ridge), indexées par élève. */
@@ -323,6 +327,7 @@ export async function getPredictionsByStudent(datasetIds: string[]): Promise<Map
     Pick<
       Prediction,
       | "student_id"
+      | "a_risque_predit"
       | "probabilite_risque"
       | "moyenne_generale_predite"
       | "explication_risque_fr"
@@ -331,7 +336,9 @@ export async function getPredictionsByStudent(datasetIds: string[]): Promise<Map
   >((from, to) =>
     supabase
       .from("predictions")
-      .select("student_id, probabilite_risque, moyenne_generale_predite, explication_risque_fr, explication_moyenne_fr")
+      .select(
+        "student_id, a_risque_predit, probabilite_risque, moyenne_generale_predite, explication_risque_fr, explication_moyenne_fr"
+      )
       .in("dataset_id", datasetIds)
       .range(from, to)
   );
@@ -733,4 +740,62 @@ export async function getNiveauSynthese(datasetIds: string[]): Promise<NiveauSyn
       };
     })
     .sort((a, b) => a.niveau.localeCompare(b.niveau));
+}
+
+/** Recommandations des élèves d'une classe (vue web de la fiche classe) —
+ * même contenu que l'export "recommandations par classe", restreint à une
+ * classe : on résout d'abord les élèves de la classe (au plus ~40), puis
+ * leurs recommandations par student_id, ce qui reste sous le plafond de
+ * 1000 lignes de PostgREST mais passe quand même par fetchAllRows par
+ * sécurité. RLS s'applique via createSupabaseServerClient. */
+export async function getClassRecommendations(
+  datasetIds: string[],
+  classe: string
+): Promise<RecommendationExportRow[]> {
+  if (datasetIds.length === 0) return [];
+  const supabase = await createSupabaseServerClient();
+  const { data: studentsData, error: studentsError } = await supabase
+    .from("students")
+    .select("id, student_pseudo, nom_complet, niveau, classe, academic_year")
+    .in("dataset_id", datasetIds)
+    .eq("classe", classe);
+  if (studentsError) throw new Error(`getClassRecommendations (students): ${studentsError.message}`);
+  const students = (studentsData ?? []) as Pick<
+    Student,
+    "id" | "student_pseudo" | "nom_complet" | "niveau" | "classe" | "academic_year"
+  >[];
+  if (students.length === 0) return [];
+
+  const studentById = new Map(students.map((s) => [s.id, s]));
+  const recommendations = await fetchAllRows<RecommendationRow>((from, to) =>
+    supabase
+      .from("recommendations")
+      .select("*")
+      .in("student_id", [...studentById.keys()])
+      .range(from, to)
+  );
+
+  return recommendations
+    .map((r) => {
+      const s = studentById.get(r.student_id);
+      if (!s) return null;
+      return {
+        niveau: s.niveau,
+        classe: s.classe,
+        academic_year: s.academic_year,
+        nom_complet: s.nom_complet,
+        student_pseudo: s.student_pseudo,
+        priorite: r.priorite,
+        type: r.type,
+        justification: r.justification,
+        action: r.action,
+        matieres_concernees: r.matieres_concernees,
+      };
+    })
+    .filter((r): r is RecommendationExportRow => r !== null)
+    .sort(
+      (a, b) =>
+        a.priorite - b.priorite ||
+        (a.nom_complet ?? a.student_pseudo).localeCompare(b.nom_complet ?? b.student_pseudo)
+    );
 }

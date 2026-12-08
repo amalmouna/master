@@ -27,15 +27,19 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const format = url.searchParams.get("format") === "pdf" ? "pdf" : "csv";
   const anneeParam = url.searchParams.get("annee") || undefined;
+  // Optionnel : restreint l'export à une classe (liens de la fiche classe).
+  const classe = url.searchParams.get("classe") || undefined;
 
   const anneesScolaires = await getAvailableAcademicYears();
   const selectedAnnee = resolveSelectedAnnee(anneeParam, anneesScolaires);
   const datasetIds = await getDatasetIdsForYear(selectedAnnee);
 
-  const recommendations = await getRecommendationsForExport(datasetIds);
+  const recommendations = (await getRecommendationsForExport(datasetIds)).filter(
+    (r) => !classe || r.classe === classe
+  );
 
   const headerLine = anneeForHeader(selectedAnnee);
-  const filenameBase = `recommandations_par_classe_${anneeForFilename(selectedAnnee)}`;
+  const filenameBase = `recommandations_par_classe_${classe ? `${classe}_` : ""}${anneeForFilename(selectedAnnee)}`;
 
   if (format === "csv") {
     const csv = buildCsv(
